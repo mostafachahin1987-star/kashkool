@@ -1,28 +1,78 @@
 "use client";
-import { useEffect,useMemo,useState } from "react";
-import { supabase } from "@/lib/supabase";
-type Product={id:string;name:string;description:string|null;price:number;compare_at_price:number|null;category:string;image_url:string|null;stock:number;active:boolean};
-type CartItem={product:Product;qty:number};
-const categories=[{id:"health",name:"العناية الصحية",icon:"🌿"},{id:"home",name:"أدوات منزلية",icon:"🏡"},{id:"drinks",name:"المشروبات",icon:"🥤"}];
-export default function Home(){
- const [products,setProducts]=useState<Product[]>([]),[cart,setCart]=useState<CartItem[]>([]),[category,setCategory]=useState("all"),[search,setSearch]=useState(""),[showCart,setShowCart]=useState(false),[showAuth,setShowAuth]=useState(false),[isSignup,setIsSignup]=useState(false),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[name,setName]=useState(""),[phone,setPhone]=useState(""),[address,setAddress]=useState(""),[checkout,setCheckout]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[user,setUser]=useState<any>(null),[shipping,setShipping]=useState(45),[promo,setPromo]=useState<any>(null);
- useEffect(()=>{load();supabase.auth.getUser().then(({data})=>setUser(data.user));},[]);
- async function load(){const {data}=await supabase.from("products").select("*").eq("active",true).order("created_at",{ascending:false});if(data)setProducts(data as Product[]);const {data:s}=await supabase.from("store_settings").select("shipping_fee,promo_text").eq("id",1).maybeSingle();if(s){setShipping(Number(s.shipping_fee)||45);setPromo(s.promo_text)}}
- const filtered=useMemo(()=>products.filter(p=>(category==="all"||p.category===category)&&p.name.toLowerCase().includes(search.toLowerCase())),[products,category,search]);
- const count=cart.reduce((a,x)=>a+x.qty,0),subtotal=cart.reduce((a,x)=>a+x.product.price*x.qty,0);
- function add(p:Product){setCart(old=>{const x=old.find(i=>i.product.id===p.id);return x?old.map(i=>i.product.id===p.id?{...i,qty:Math.min(i.qty+1,p.stock)}:i):[...old,{product:p,qty:1}]});setMessage("تمت إضافة المنتج إلى السلة");}
- async function auth(){setBusy(true);setMessage("");const result=isSignup?await supabase.auth.signUp({email,password,options:{data:{full_name:name,phone}}}):await supabase.auth.signInWithPassword({email,password});setBusy(false);setMessage(result.error?.message||"تم إرسال طلب الحساب/تسجيل الدخول. تحقق من بريدك إذا طُلب ذلك.");if(!result.error){const {data}=await supabase.auth.getUser();setUser(data.user);}}
- async function order(){if(!name||!phone||!address){setMessage("اكتب الاسم ورقم الهاتف والعنوان.");return}if(!cart.length)return;setBusy(true);const {data:orderData,error}=await supabase.from("orders").insert({user_id:user?.id??null,customer_name:name,phone,address,payment_method:"cod",subtotal,shipping_fee:shipping,total:subtotal+shipping,status:"new"}).select().single();if(!error&&orderData){const rows=cart.map(x=>({order_id:orderData.id,product_id:x.product.id,product_name:x.product.name,unit_price:x.product.price,quantity:x.qty}));const {error:e}=await supabase.from("order_items").insert(rows);if(e)setMessage("تم إنشاء الطلب لكن تعذر حفظ تفاصيله: "+e.message);else{setMessage("تم استلام طلبك بنجاح! رقم الطلب: "+orderData.id);setCart([]);setCheckout(false);setShowCart(false)}}else setMessage(error?.message||"تعذر إتمام الطلب.");setBusy(false)}
- return <><div className="top">توصيل لحد باب البيت • الدفع عند الاستلام • اختيارات لكل يوم</div><header className="nav"><div className="wrap navin"><div className="brand">كشكول<small>KASHKOOL</small></div><nav className="links"><a href="#home">الرئيسية</a><a href="#products">المنتجات</a><a href="#offers">العروض</a><a href="#footer">تواصل معنا</a></nav><div className="actions"><button className="btn light" onClick={()=>setShowAuth(true)}>{user?"حسابي":"دخول / حساب جديد"}</button><button className="btn" onClick={()=>setShowCart(true)}>السلة ({count})</button></div></div></header>
- <main className="wrap" id="home"><section className="hero"><div><span className="pill">أهلاً بيك في كشكول</span><h1>كل احتياجاتك<br/>في كشكول واحد</h1><p>منتجات العناية الصحية، والأدوات المنزلية، والمشروبات المختارة… اطلب بسهولة ونوصّل لحد عندك.</p><a className="btn" href="#products" style={{display:"inline-block",textDecoration:"none",marginTop:10}}>تسوق الآن</a></div><div className="heroart">🌿 🛍️</div></section>
- {promo&&<section id="offers" className="notice">🎁 {promo}</section>}
- <section className="section"><div className="heading"><h2>تسوق حسب القسم</h2><span className="muted">اختار اللي محتاجه</span></div><div className="cats">{categories.map(c=><button className="cat" key={c.id} onClick={()=>{setCategory(c.id);document.getElementById("products")?.scrollIntoView({behavior:"smooth"})}}><span>{c.icon}</span>{c.name}</button>)}</div></section>
- <section className="section" id="products"><div className="heading"><div><h2>منتجاتنا</h2><span className="muted">اختيارات كشكول ليك</span></div><input className="field" style={{maxWidth:240,margin:0}} placeholder="ابحث عن منتج..." value={search} onChange={e=>setSearch(e.target.value)}/></div><div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:18}}>{["all","health","home","drinks"].map((x)=><button key={x} className={"btn "+(category===x?"":"light")} onClick={()=>setCategory(x)}>{x==="all"?"الكل":categories.find(c=>c.id===x)?.name}</button>)}</div>
- <div className="products">{filtered.map(p=><article className="product" key={p.id}><div className="photo">{p.image_url?<img src={p.image_url} alt={p.name}/>:<span>🛍️</span>}</div><div className="pbody"><span className="pill">{categories.find(c=>c.id===p.category)?.name||p.category}</span><h3>{p.name}</h3><div className="muted" style={{fontSize:12,minHeight:38}}>{p.description}</div><div className="price">{p.price.toFixed(2)} ج.م {p.compare_at_price&&<span className="old">{p.compare_at_price} ج.م</span>}</div><button className="btn" disabled={p.stock<1} onClick={()=>add(p)}>{p.stock<1?"غير متوفر":"أضف للسلة"}</button></div></article>)}</div>{!filtered.length&&<p className="muted">لا توجد منتجات حالياً. أضف منتجات من لوحة التحكم بعد إعداد قاعدة البيانات.</p>}</section>
- <section className="panel"><h2 style={{color:"var(--green)"}}>تسوق براحة واطمئنان</h2><div className="grid2"><div>🚚 <b>شحن للمنزل</b><p className="muted">تكلفة الشحن تظهر قبل تأكيد الطلب.</p></div><div>💵 <b>الدفع عند الاستلام</b><p className="muted">ادفع قيمة طلبك عند وصوله.</p></div></div></section></main>
- <footer id="footer" className="footer"><div className="wrap"><div className="brand" style={{color:"#fff"}}>كشكول</div><p>كل احتياجاتك في كشكول واحد.</p><small>© {new Date().getFullYear()} KASHKOOL. جميع الحقوق محفوظة.</small></div></footer>
- {showAuth&&<div className="overlay"><div className="modal"><button className="close" onClick={()=>setShowAuth(false)}>✕</button><h2>{isSignup?"إنشاء حساب كشكول":"تسجيل الدخول"}</h2><div className="notice">يمكنك إنشاء حساب أو تسجيل الدخول لمتابعة طلباتك.</div><input className="field" placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input className="field" type="password" placeholder="كلمة المرور" value={password} onChange={e=>setPassword(e.target.value)}/><input className="field" placeholder="الاسم الكامل (للحساب الجديد)" value={name} onChange={e=>setName(e.target.value)}/><input className="field" placeholder="رقم الهاتف" value={phone} onChange={e=>setPhone(e.target.value)}/><button className="btn" disabled={busy} onClick={auth}>{isSignup?"إنشاء الحساب":"تسجيل الدخول"}</button><p className="muted" onClick={()=>setIsSignup(!isSignup)} style={{cursor:"pointer",textDecoration:"underline"}}>{isSignup?"لديك حساب؟ سجّل الدخول":"ليس لديك حساب؟ أنشئ حساباً جديداً"}</p><p className="muted">إنشاء الحساب قد يتطلب تأكيد البريد الإلكتروني.</p></div></div>}
- {showCart&&<div className="overlay"><div className="modal"><button className="close" onClick={()=>{setShowCart(false);setCheckout(false)}}>✕</button><h2>{checkout?"تأكيد الطلب":"سلة التسوق"}</h2>{!checkout?<>{cart.map(x=><div className="row" key={x.product.id}><div><b>{x.product.name}</b><div className="muted">{x.product.price} ج.م × {x.qty}</div></div><div><button className="btn light" onClick={()=>setCart(c=>c.map(y=>y.product.id===x.product.id?{...y,qty:Math.max(1,y.qty-1)}:y))}>−</button> {x.qty} <button className="btn light" onClick={()=>setCart(c=>c.map(y=>y.product.id===x.product.id?{...y,qty:Math.min(y.qty+1,y.product.stock)}:y))}>+</button><button onClick={()=>setCart(c=>c.filter(y=>y.product.id!==x.product.id))}> 🗑</button></div></div>)}<div className="row"><b>الإجمالي الفرعي</b><b>{subtotal.toFixed(2)} ج.م</b></div><button className="btn" disabled={!cart.length} onClick={()=>setCheckout(true)}>إتمام الطلب</button></>:<><p>الدفع عند الاستلام</p><input className="field" placeholder="الاسم بالكامل" value={name} onChange={e=>setName(e.target.value)}/><input className="field" placeholder="رقم الهاتف" value={phone} onChange={e=>setPhone(e.target.value)}/><textarea className="field" placeholder="العنوان بالتفصيل والمحافظة والمنطقة" value={address} onChange={e=>setAddress(e.target.value)}/><div className="row"><span>المنتجات</span><b>{subtotal.toFixed(2)} ج.م</b></div><div className="row"><span>الشحن</span><b>{shipping} ج.م</b></div><div className="row"><b>الإجمالي</b><b>{(subtotal+shipping).toFixed(2)} ج.م</b></div><button className="btn" disabled={busy} onClick={order}>تأكيد الطلب</button></>}</>}{message&&<p className="notice">{message}</p>}</div></div>}
- <style jsx global>{`.overlay{position:fixed;inset:0;background:#18251dcc;z-index:20;display:grid;place-items:center;padding:16px}.modal{background:#fff;border-radius:20px;padding:24px;width:min(520px,100%);max-height:90vh;overflow:auto;position:relative}.modal h2{color:var(--green)}.close{position:absolute;left:18px;top:18px;background:var(--cream);border-radius:9px;padding:7px}`}</style>
- </>;
+
+import { useMemo, useState } from "react";
+
+const WHATSAPP_NUMBER = "201000000000"; // غيّر الرقم هنا لاحقاً (كود مصر + الرقم بدون الصفر الأول)
+const categories = [
+  { id: "home", title: "أدوات منزلية ومطبخ", icon: "🏡", note: "كل اللي يسهّل يومك" },
+  { id: "care", title: "العناية بالبشرة والشخصية", icon: "✨", note: "اهتمامك بنفسك يستاهل" },
+  { id: "drinks", title: "المشروبات والقهوة", icon: "☕", note: "مزاجك يبدأ من هنا" },
+];
+const products = [
+  { id: 1, name: "سيرم إيفا فيتامين C 15%", price: 180, description: "للنضارة والتفتيح", category: "care", icon: "🧴" },
+  { id: 2, name: "سيرم إيفا نياسيناميد", price: 170, description: "للمسام والبشرة الصافية", category: "care", icon: "🌿" },
+  { id: 3, name: "سيرم إيفا فيتامين A", price: 175, description: "للعناية بالبشرة ومقاومة التجاعيد", category: "care", icon: "🧡" },
+  { id: 4, name: "بن عربي فاخر", price: 250, description: "قهوة بطعم غني وريحتها تحفة", category: "drinks", icon: "☕" },
+  { id: 5, name: "طقم مجات قهوة", price: 350, description: "لمّة القهوة تبقى أحلى", category: "drinks", icon: "🍵" },
+  { id: 6, name: "منظم مطبخ", price: 220, description: "رتّب مطبخك واستغل كل مساحة", category: "home", icon: "🧺" },
+];
+const money = (value: number) => new Intl.NumberFormat("ar-EG").format(value) + " جنيه";
+function whatsappUrl(message: string) {
+  return "https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(message);
+}
+export default function Home() {
+  const [active, setActive] = useState("all");
+  const [search, setSearch] = useState("");
+  const [cart, setCart] = useState<number[]>([]);
+  const visible = useMemo(() => products.filter(p => (active === "all" || p.category === active) && (p.name + p.description).includes(search.trim())), [active, search]);
+  const cartProducts = products.filter(p => cart.includes(p.id));
+  const orderText = cartProducts.length ? "مرحباً كشكول، عايز أطلب:\n" + cartProducts.map(p => "• " + p.name + " - " + money(p.price)).join("\n") + "\nالإجمالي: " + money(cartProducts.reduce((s,p)=>s+p.price,0)) : "مرحباً كشكول، عايز أعرف تفاصيل المنتجات والعروض.";
+  return (
+    <>
+      <div className="topbar">🚚 توصيل لحد باب البيت | الدفع عند الاستلام | أهلاً بيك في كشكول</div>
+      <header className="site-header">
+        <a className="logo" href="#home" aria-label="كشكول الرئيسية">كشكول<span>KASHKOOL</span></a>
+        <nav className="nav-links" aria-label="القائمة الرئيسية">
+          <a href="#home">الرئيسية</a><a href="#home-categories">أدوات منزلية</a><a href="#products">عناية</a><a href="#products">مشروبات</a><a href="#contact">تواصل معنا</a>
+        </nav>
+        <a className="header-whatsapp" href={whatsappUrl("مرحباً كشكول، محتاج مساعدة في الطلب.")} target="_blank" rel="noreferrer">اطلب واتساب <span>↗</span></a>
+      </header>
+      <main id="home">
+        <section className="hero wrap">
+          <div className="hero-copy">
+            <span className="hero-badge">🔥 خصم حتى 40%</span>
+            <p className="eyebrow">كل اللي بتحبه في مكان واحد</p>
+            <h1>كشكول - كل حاجة<br/><em>في مكان واحد</em></h1>
+            <p className="hero-subtitle">أدوات منزلية - عناية - مشروبات</p>
+            <p className="hero-description">اختيارات حلوة ليومك، وأسعار مناسبة، وطلبك يوصلك لحد البيت بكل سهولة.</p>
+            <a className="primary-btn" href="#products">تسوق الآن <span>←</span></a>
+          </div>
+          <div className="hero-art" aria-label="منتجات كشكول"><div className="art-circle"></div><div className="art-card art-one">🧴<small>عناية</small></div><div className="art-card art-two">☕<small>قهوة</small></div><div className="art-card art-three">🏡<small>للبيت</small></div><div className="art-spark">✦</div></div>
+          <div className="hero-bottom-note">اختار اللي محتاجه… والباقي علينا 💛</div>
+        </section>
+
+        <section className="section wrap" id="home-categories">
+          <div className="section-heading"><div><span className="eyebrow">لفّة سريعة</span><h2>تسوق حسب القسم</h2></div><p>كل احتياجاتك متقسمة عشان تلاقيها أسرع</p></div>
+          <div className="category-grid">{categories.map((c,i)=><button className={"category-card category-"+i} key={c.id} onClick={()=>{setActive(c.id);document.getElementById("products")?.scrollIntoView({behavior:"smooth"});}}><span className="category-icon">{c.icon}</span><span className="category-title">{c.title}</span><span className="category-note">{c.note}</span><span className="category-arrow">←</span></button>)}</div>
+        </section>
+
+        <section className="section products-section" id="products">
+          <div className="wrap">
+            <div className="section-heading"><div><span className="eyebrow">اختيارات الناس</span><h2>الأكثر مبيعاً</h2></div><p>منتجات مختارة عشان يومك يبقى أسهل وأحلى</p></div>
+            <div className="product-tools"><div className="filters"><button className={active==="all"?"filter active":"filter"} onClick={()=>setActive("all")}>كل المنتجات</button>{categories.map(c=><button key={c.id} className={active===c.id?"filter active":"filter"} onClick={()=>setActive(c.id)}>{c.title}</button>)}</div><input aria-label="ابحث عن منتج" value={search} onChange={e=>setSearch(e.target.value)} placeholder="دور على منتج..." /></div>
+            <div className="product-grid">{visible.map((p,i)=><article className="product-card" key={p.id}><div className={"product-visual visual-"+i}><span>{p.icon}</span><small>كشكول اختارلك</small></div><div className="product-info"><span className="product-category">{categories.find(c=>c.id===p.category)?.title}</span><h3>{p.name}</h3><p>{p.description}</p><div className="product-buy"><strong>{money(p.price)}</strong><button onClick={()=>setCart(old=>old.includes(p.id)?old.filter(id=>id!==p.id):[...old,p.id])} className={cart.includes(p.id)?"add-btn added":"add-btn"}>{cart.includes(p.id)?"اتضاف للسلة ✓":"أضف للسلة +"}</button></div><a className="product-whatsapp" href={whatsappUrl("مرحباً كشكول، عايز أطلب "+p.name+" بسعر "+money(p.price))} target="_blank" rel="noreferrer">اطلب واتساب <span>↗</span></a></div></article>)}</div>
+            {visible.length===0&&<p className="empty-state">ملقيناش المنتج ده، جرّب كلمة تانية 🌿</p>}
+            {cart.length>0&&<div className="cart-bar"><span>في السلة {cart.length} منتجات</span><strong>{money(cartProducts.reduce((s,p)=>s+p.price,0))}</strong><a href={whatsappUrl(orderText)} target="_blank" rel="noreferrer">كمّل طلبك على واتساب ↗</a></div>}
+          </div>
+        </section>
+
+        <section className="section wrap why-section">
+          <div className="section-heading"><div><span className="eyebrow">ليه كشكول؟</span><h2>طلبك معانا أسهل 💚</h2></div><p>بنحاول نخلي تجربة الشراء مريحة من أول اختيار لحد الاستلام</p></div>
+          <div className="why-grid"><div className="why-card"><span>🚚</span><h3>شحن سريع</h3><p>طلبك لحد باب البيت</p></div><div className="why-card"><span>💵</span><h3>الدفع عند الاستلام</h3><p>ادفع لما طلبك يوصلك</p></div><div className="why-card"><span>✅</span><h3>منتجات أصلية</h3><p>اختيارات نهتم بجودتها</p></div><div className="why-card"><span>💬</span><h3>دعم واتساب</h3><p>إحنا معاك لو عندك أي سؤال</p></div></div>
+        </section>
+      </main>
+      <footer className="footer" id="contact"><div className="wrap footer-inner"><div><a className="logo footer-logo" href="#home">كشكول<span>KASHKOOL</span></a><p>كل حاجة محتاجها… في مكان واحد.</p></div><div className="footer-contact"><h3>خلّينا على تواصل</h3><p>للطلب والاستفسار ابعتلنا على واتساب</p><a href={whatsappUrl("مرحباً كشكول، عندي استفسار.")} target="_blank" rel="noreferrer">01000000000 · تواصل واتساب ↗</a><small>رقم مؤقت، هيتغير لرقمك لما تبعته.</small></div><div className="footer-copy">© {new Date().getFullYear()} كشكول Kashkool<br/>كل الحقوق محفوظة</div></div></footer>
+      <a className="floating-whatsapp" href={whatsappUrl("مرحباً كشكول، محتاج مساعدة.")} target="_blank" rel="noreferrer" aria-label="تواصل مع كشكول على واتساب"><span>◉</span><b>واتساب</b></a>
+    </>
+  );
 }
